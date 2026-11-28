@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Balon Avcısı 3D</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #101827; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
+    #game-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    #hud {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 10;
+      display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; gap: 8px; flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(255,255,255,0.16);
+      backdrop-filter: blur(8px); padding: 8px 14px; border-radius: 999px;
+      font-weight: 700; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+    }
+    #warning {
+      position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 12;
+      background: rgba(220, 38, 38, 0.92); padding: 7px 16px; border-radius: 999px;
+      font-weight: 800; font-size: 13px; display: none; pointer-events: none;
+    }
+    #toast {
+      position: fixed; top: 102px; left: 50%; transform: translateX(-50%); z-index: 12;
+      background: rgba(234, 179, 8, 0.95); color: #111827; padding: 7px 16px; border-radius: 999px;
+      font-weight: 900; font-size: 13px; display: none; pointer-events: none;
+    }
+    .overlay {
+      position: fixed; inset: 0; z-index: 20; background: rgba(9, 13, 22, 0.86);
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+    }
+    .card {
+      width: 100%; max-width: 440px; background: #162033; border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 22px; padding: 22px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    h1 { font-size: 26px; margin-bottom: 8px; }
+    p { font-size: 14px; color: #cbd5e1; line-height: 1.5; margin-bottom: 16px; }
+    .btn {
+      width: 100%; border: none; border-radius: 14px; padding: 14px 18px; font-size: 16px;
+      font-weight: 800; cursor: pointer; margin-top: 8px; background: #22c55e; color: #052e16;
+    }
+    .btn.secondary { background: #334155; color: #f8fafc; }
+    .btn.gold { background: #facc15; color: #1c1917; }
+    .shop-list { display: grid; gap: 8px; max-height: 280px; overflow-y: auto; margin-bottom: 12px; text-align: left; }
+    .skin-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #0f172a; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);
+    }
+    .skin-btn { border: none; border-radius: 10px; padding: 8px 12px; font-weight: 800; cursor: pointer; background: #38bdf8; color: #082f49; }
+    .skin-btn.equipped { background: #22c55e; color: #052e16; }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <div id="hud">
+    <div class="pill" id="hud-level">Bölüm 1 • 0/10 Balon</div>
+    <div class="pill" id="hud-total">🎈 0 (0/100) • 🪙 0</div>
+  </div>
+  <div id="warning">⚠️ DİKKAT! DEV FARE PEŞİNDE!</div>
+  <div id="toast">🪙 +1 ALTIN KAZANDIN!</div>
+
+  <div class="overlay" id="start-screen">
+    <div class="card">
+      <h1>🎈 Balon Avcısı 3D</h1>
+      <p>Sağ elindeki iğneyle balonları patlat, sarı-siyah rampadan kamyon çatısına çık, karşıdan gelen araçlardan kaç ve Dev Fareye yakalanma! Her 100 balon = 1 Altın.</p>
+      <button class="btn" id="btn-start">BAŞLA</button>
+      <button class="btn gold" id="btn-open-shop-start">🛍️ KIYAFET MAĞAZASI</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="end-screen" style="display:none;">
+    <div class="card">
+      <h1 id="end-title">YAKALANDIN!</h1>
+      <p id="end-desc"></p>
+      <button class="btn" id="btn-restart">TEKRAR OYNA</button>
+      <button class="btn gold" id="btn-open-shop-end">🛍️ KIYAFET MAĞAZASI</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="shop-screen" style="display:none;">
+    <div class="card">
+      <h1>🛍️ Kıyafet Mağazası</h1>
+      <p id="shop-balance">Altının: 🪙 0</p>
+      <div class="shop-list" id="shop-list"></div>
+      <button class="btn secondary" id="btn-close-shop">GERİ DÖN</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const SKINS = [
+      { id: 'classic', name: 'Klasik Atlet', price: 0, body: 0x3b82f6, accent: 0xf97316 },
+      { id: 'gold', name: 'Altın Şampiyon', price: 1, body: 0xeab308, accent: 0xfef08a },
+      { id: 'ninja', name: 'Gölge Ninja', price: 2, body: 0x1e293b, accent: 0xef4444 },
+      { id: 'royal', name: 'Kraliyet Pelerini', price: 3, body: 0x7c3aed, accent: 0xfbbf24 },
+      { id: 'cyber', name: 'Siber Neon', price: 5, body: 0x06b6d4, accent: 0xec4899 },
+      { id: 'flame', name: 'Alev Şövalyesi', price: 8, body: 0xdc2626, accent: 0xf97316 }
+    ];
+
+    const state = {
+      status: 'START',
+      level: 1,
+      levelPopped: 0,
+      totalPopped: Number(localStorage.getItem('ba_total') || 0),
+      coins: Number(localStorage.getItem('ba_coins') || 0),
+      owned: JSON.parse(localStorage.getItem('ba_owned') || '["classic"]'),
+      skin: localStorage.getItem('ba_skin') || 'classic',
+      lane: 1,
+      y: 0,
+      vy: 0,
+      sliding: false,
+      slideTimer: 0,
+      isDead: false,
+      ratActive: true,
+      ratTimer: 7.5,
+      stumbles: 0,
+      movingCarCooldown: 12,
+      spawnTimer: 1.2
+    };
+
+    const LANES = [-2.4, 0, 2.4];
+    const ROOF_H = 2.75;
+    const RAMP_TOP = 2.95;
+
+    function getTarget(lvl) {
+      return lvl === 1 ? 10 : lvl === 2 ? 20 : 20 + (lvl - 2) * 15;
+    }
+
+    function saveProgress() {
+      localStorage.setItem('ba_total', String(state.totalPopped));
+      localStorage.setItem('ba_coins', String(state.coins));
+      localStorage.setItem('ba_owned', JSON.stringify(state.owned));
+      localStorage.setItem('ba_skin', state.skin);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = 'none'; }, 1800);
+    }
+
+    function updateHUD() {
+      const target = getTarget(state.level);
+      document.getElementById('hud-level').textContent = `Bölüm ${state.level} • ${state.levelPopped}/${target} Balon`;
+      document.getElementById('hud-total').textContent = `🎈 ${state.totalPopped} (${state.totalPopped % 100}/100) • 🪙 ${state.coins}`;
+    }
+
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog = new THREE.Fog(0x0f172a, 24, 95);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 140);
+    camera.position.set(0, 5.4, 9.5);
+    camera.lookAt(0, 1.8, -8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.1));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(6, 14, 8);
+    scene.add(dirLight);
+
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(11, 180),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.z = -55;
+    scene.add(road);
+
+    for (const x of [-1.2, 1.2]) {
+      const line = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.14, 180),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(x, 0.01, -55);
+      scene.add(line);
+    }
+
+    const player = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xf97316 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.2, 0.5), bodyMat);
+    torso.position.y = 1.25;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
+    head.position.y = 2.15;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.44), accentMat);
+    cap.position.y = 2.42;
+    const needle = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.85, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.4 }));
+    needle.rotation.x = -Math.PI / 2;
+    needle.position.set(0.55, 1.35, -0.55);
+    player.add(torso, head, cap, needle);
+    scene.add(player);
+
+    const rat = new THREE.Group();
+    const ratBody = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.8), new THREE.MeshStandardMaterial({ color: 0x4b5563 }));
+    ratBody.position.y = 0.65;
+    const ratHead = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.9, 12), new THREE.MeshStandardMaterial({ color: 0x6b7280 }));
+    ratHead.rotation.x = -Math.PI / 2;
+    ratHead.position.set(0, 0.7, -1.25);
+    const earL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+    earL.position.set(-0.32, 1.15, -0.8);
+    const earR = earL.clone();
+    earR.position.x = 0.32;
+    rat.add(ratBody, ratHead, earL, earR);
+    rat.position.set(0, 0, 5.2);
+    scene.add(rat);
+
+    function applySkin() {
+      const sk = SKINS.find(s => s.id === state.skin) || SKINS[0];
+      bodyMat.color.setHex(sk.body);
+      accentMat.color.setHex(sk.accent);
+    }
+    applySkin();
+
+    const balloons = [];
+    const obstacles = [];
+
+    function clearWorld() {
+      for (const b of balloons) scene.remove(b.mesh);
+      for (const o of obstacles) scene.remove(o.mesh);
+      balloons.length = 0;
+      obstacles.length = 0;
+    }
+
+    function spawnBalloon(lane, y, z) {
+      const colors = [0xef4444, 0x22c55e, 0xeab308, 0xec4899, 0x38bdf8];
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 16, 16),
+        new THREE.MeshStandardMaterial({ color: colors[Math.floor(Math.random() * colors.length)], roughness: 0.25 })
+      );
+      mesh.position.set(LANES[lane], y, z);
+      scene.add(mesh);
+      balloons.push({ mesh, lane, y, z });
+    }
+
+    function isRoadClear(lane, zCenter, halfSpan) {
+      for (const o of obstacles) {
+        if (o.lane === lane && Math.abs(o.mesh.position.z - zCenter) < halfSpan + 10) return false;
+      }
+      return true;
+    }
+
+    function spawnPattern() {
+      const zBase = -68;
+      const lane = Math.floor(Math.random() * 3);
+
+      if (state.movingCarCooldown <= 0 && Math.random() < 0.35 && isRoadClear(lane, zBase, 14)) {
+        const car = new THREE.Group();
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.05, 3.6), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
+        hull.position.y = 0.65;
+        const lightL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        lightL.position.set(-0.55, 0.7, 1.82);
+        const lightR = lightL.clone();
+        lightR.position.x = 0.55;
+        car.add(hull, lightL, lightR);
+        car.position.set(LANES[lane], 0, zBase);
+        scene.add(car);
+        obstacles.push({ type: 'MOVING_CAR', lane, mesh: car, speed: 24 });
+        state.movingCarCooldown = 14 + Math.random() * 6;
+        showToast('🚗 KARŞIDAN ARAÇ GELİYOR!');
+        return;
+      }
+
+      if (Math.random() < 0.5) {
+        const grp = new THREE.Group();
+        const truckLen = 7.5;
+        const rampLen = 4.2;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, ROOF_H, truckLen), new THREE.MeshStandardMaterial({ color: 0x2563eb }));
+        body.position.set(0, ROOF_H / 2, 0);
+        const ramp = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.22, rampLen), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+        const angle = Math.atan2(RAMP_TOP, rampLen);
+        ramp.rotation.x = angle;
+        ramp.position.set(0, RAMP_TOP / 2, truckLen / 2 + rampLen / 2);
+        grp.add(body, ramp);
+        grp.position.set(LANES[lane], 0, zBase);
+        scene.add(grp);
+        obstacles.push({
+          type: 'TRUCK_RAMP',
+          lane,
+          mesh: grp,
+          roofTop: ROOF_H,
+          rampStartZ: truckLen / 2 + rampLen,
+          rampEndZ: truckLen / 2,
+          bodyFrontZ: truckLen / 2,
+          bodyBackZ: -truckLen / 2
+        });
+        for (let i = 0; i < 3; i++) spawnBalloon(lane, ROOF_H + 0.9, zBase + 2 - i * 2.4);
+      } else {
+        const high = Math.random() < 0.5;
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(1.85, high ? 0.75 : 1.05, 0.7),
+          new THREE.MeshStandardMaterial({ color: high ? 0xf59e0b : 0xef4444 })
+        );
+        bar.position.set(LANES[lane], high ? 1.55 : 0.52, zBase);
+        scene.add(bar);
+        obstacles.push({ type: high ? 'HIGH_BAR' : 'LOW_BAR', lane, mesh: bar });
+        spawnBalloon(lane, high ? 0.75 : 2.1, zBase - 2.5);
+      }
+    }
+
+    function popBalloon(idx) {
+      const b = balloons[idx];
+      scene.remove(b.mesh);
+      balloons.splice(idx, 1);
+      state.levelPopped += 1;
+      state.totalPopped += 1;
+
+      if (state.totalPopped % 100 === 0) {
+        state.coins += 1;
+        showToast('🪙 +1 ALTIN KAZANDIN!');
+      }
+      saveProgress();
+      updateHUD();
+
+      const target = getTarget(state.level);
+      if (state.levelPopped >= target) {
+        state.status = 'LEVEL_CLEAR';
+        document.getElementById('end-title').textContent = `🎉 BÖLÜM ${state.level} GEÇİLDİ!`;
+        document.getElementById('end-desc').textContent = `${target} balonu patlattın! Sonraki bölüme geçmeye hazırsın.`;
+        document.getElementById('btn-restart').textContent = 'SONRAKİ BÖLÜM';
+        document.getElementById('end-screen').style.display = 'flex';
+      }
+    }
+
+    function triggerGameOver(reason) {
+      if (state.isDead || state.status !== 'PLAYING') return;
+      state.isDead = true;
+      state.status = 'GAME_OVER';
+      document.getElementById('warning').style.display = 'none';
+      document.getElementById('end-title').textContent = '🐭 YAKALANDIN!';
+      document.getElementById('end-desc').textContent = `${reason} • Toplam Balon: ${state.totalPopped} • Altın: ${state.coins}`;
+      document.getElementById('btn-restart').textContent = 'TEKRAR OYNA';
+      document.getElementById('end-screen').style.display = 'flex';
+    }
+
+    function handleStumble() {
+      if (state.isDead || state.status !== 'PLAYING') return;
+      state.stumbles += 1;
+      state.ratActive = true;
+      state.ratTimer = 7.5;
+      document.getElementById('warning').style.display = 'block';
+      if (state.stumbles >= 2) {
+        triggerGameOver('Dev Fare seni ensende yakaladı!');
+      } else {
+        showToast('⚠️ Sendeledin! Dev Fare yaklaştı!');
+      }
+    }
+
+    function startGame(nextLevel = false) {
+      clearWorld();
+      state.status = 'PLAYING';
+      state.isDead = false;
+      state.level = nextLevel ? state.level + 1 : 1;
+      state.levelPopped = 0;
+      state.lane = 1;
+      state.y = 0;
+      state.vy = 0;
+      state.sliding = false;
+      state.stumbles = 0;
+      state.ratActive = true;
+      state.ratTimer = 7.5;
+      state.movingCarCooldown = 12;
+      state.spawnTimer = 0.8;
+      player.position.set(LANES[1], 0, 0);
+      rat.position.set(LANES[1], 0, 4.8);
+      document.getElementById('start-screen').style.display = 'none';
+      document.getElementById('end-screen').style.display = 'none';
+      document.getElementById('shop-screen').style.display = 'none';
+      document.getElementById('warning').style.display = 'block';
+      updateHUD();
+    }
+
+    function renderShop() {
+      document.getElementById('shop-balance').textContent = `Altının: 🪙 ${state.coins} • Toplam Balon: 🎈 ${state.totalPopped}`;
+      const list = document.getElementById('shop-list');
+      list.innerHTML = '';
+      for (const sk of SKINS) {
+        const owned = state.owned.includes(sk.id);
+        const active = state.skin === sk.id;
+        const row = document.createElement('div');
+        row.className = 'skin-item';
+        row.innerHTML = `<div><strong>${sk.name}</strong><br><small>${sk.price === 0 ? 'Ücretsiz' : '🪙 ' + sk.price + ' Altın'}</small></div>`;
+        const btn = document.createElement('button');
+        btn.className = 'skin-btn' + (active ? ' equipped' : '');
+        btn.textContent = active ? 'Kuşanıldı' : owned ? 'Giy' : 'Satın Al';
+        btn.onclick = () => {
+          if (owned) {
+            state.skin = sk.id;
+            saveProgress();
+            applySkin();
+            renderShop();
+          } else if (state.coins >= sk.price) {
+            state.coins -= sk.price;
+            state.owned.push(sk.id);
+            state.skin = sk.id;
+            saveProgress();
+            applySkin();
+            updateHUD();
+            renderShop();
+            showToast(`✨ ${sk.name} alındı!`);
+          } else {
+            showToast('Yeterli altının yok! 100 balon = 1 Altın.');
+          }
+        };
+        row.appendChild(btn);
+        list.appendChild(row);
+      }
+    }
+
+    function jump() {
+      if (state.status !== 'PLAYING' || state.isDead) return;
+      if (state.y <= 0.05 || Math.abs(state.y - ROOF_H) < 0.25) {
+        state.vy = 11.2;
+        state.sliding = false;
+      }
+    }
+
+    function slide() {
+      if (state.status !== 'PLAYING' || state.isDead) return;
+      if (state.y <= 0.05) {
+        state.sliding = true;
+        state.slideTimer = 0.65;
+      } else {
+        state.vy = -14;
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') state.lane = Math.max(0, state.lane - 1);
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.lane = Math.min(2, state.lane + 1);
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') jump();
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') slide();
+    });
+
+    let sx = 0, sy = 0;
+    window.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    window.addEventListener('touchend', (e) => {
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 26) {
+        state.lane = dx > 0 ? Math.min(2, state.lane + 1) : Math.max(0, state.lane - 1);
+      } else if (Math.abs(dy) > 26) {
+        if (dy < 0) jump(); else slide();
+      }
+    }, { passive: true });
+
+    document.getElementById('btn-start').onclick = () => startGame(false);
+    document.getElementById('btn-restart').onclick = () => startGame(state.status === 'LEVEL_CLEAR');
+    document.getElementById('btn-open-shop-start').onclick = () => { renderShop(); document.getElementById('shop-screen').style.display = 'flex'; };
+    document.getElementById('btn-open-shop-end').onclick = () => { renderShop(); document.getElementById('shop-screen').style.display = 'flex'; };
+    document.getElementById('btn-close-shop').onclick = () => { document.getElementById('shop-screen').style.display = 'none'; };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let prev = performance.now();
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+
+      if (state.status === 'PLAYING' && !state.isDead) {
+        const speed = 15 + Math.min(10, (state.level - 1) * 1.2);
+        st
