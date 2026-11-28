@@ -1,0 +1,42 @@
+name: Build Android AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Init Capacitor and add Android
+        run: |
+          npx cap init "Balon Avcisi 3D" "com.ibrahimtopal.balonavcisi" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Build release AAB
+        run: |
+          cd android
+          ./gradlew bundleRelease
+          
